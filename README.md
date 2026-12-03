@@ -3,24 +3,24 @@
 ![Arm](https://img.shields.io/badge/Architecture-ARM-0091BD?style=for-the-badge&logo=arm&logoColor=white)
 ![SolidWorks](https://img.shields.io/badge/CAD-SolidWorks-DB5C5D?style=for-the-badge&logo=dassaultsystemes&logoColor=white)
 
-# Neurix Maze-Solving Robot
+# 🤖 Neurix Maze-Solving Robot
 
 A compact, stable, and mid-speed autonomous maze-solving robot powered by the **STM32F411CEU6** microcontroller. Designed for reliable wall tracking, responsive control, and repeatable runs on standard maze courses.
 
-## Overview
+## 🧭 Overview
 
 **Neurix** balances compact mechanical packaging with deterministic real-time control on the STM32F411CEU6 (ARM Cortex-M4, up to 100 MHz with FPU). It focuses on clean sensor feedback, stable closed-loop motion, and predictable mid-speed navigation rather than unstable high-speed extremes.
 
 ![Neurix Maze Solving Robot](https://github.com/user-attachments/assets/28e3f503-20f6-4443-8ae7-66649d5940dc)
 
-## Key Features
+## ✨ Key Features
 
 - **Core MCU:** STM32F411CEU6 ("Black Pill") for high-frequency control loops, timers, PWM, and peripheral interfacing.
 - **Compact & Stable Chassis:** Low-center-of-gravity layout engineered for consistent traction, smooth turns, and minimal oscillation.
 - **Mid-Speed Tuned Performance:** Prioritizes repeatable path execution, reliable braking/cornering, and steady sensor readings.
 - **Autonomous Maze Navigation:** Scans walls/paths, maps the maze, and computes routes to reach the goal efficiently.
 
-## Components
+## 🛠️ Components
 
 | Component | Usage in Robot |
 | :--- | :--- |
@@ -32,7 +32,7 @@ A compact, stable, and mid-speed autonomous maze-solving robot powered by the **
 | **OLED Display** | Onboard status display for mode selection, sensor/navigation debugging, and run telemetry |
 | **MD0585 Buck Converters** | Step-down DC-DC regulators supplying regulated power rails to logic, sensors, and subsystems |
 
-## Repository Structure
+## 📂 Repository Structure
 
 ```text
 Neurix-Maze-Solving-Robot/
