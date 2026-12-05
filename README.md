@@ -41,3 +41,14 @@ Neurix-Maze-Solving-Robot/
 ├── Hardware/      # 3D chassis and CAD files
 ├── Media/      # source images
 └── README.md
+```
+---
+
+<p align="center">
+  <b>Neurix</b><br>
+  Designed and developed with passion for robotics and autonomous systems.
+  <br><br>
+  ⭐ If you find this project interesting, consider giving it a star!
+  <br><br>
+  <i>Exploring. Learning. Innovating.</i>
+</p>
