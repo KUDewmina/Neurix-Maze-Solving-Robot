@@ -37,5 +37,7 @@ A compact, stable, and mid-speed autonomous maze-solving robot powered by the **
 ```text
 Neurix-Maze-Solving-Robot/
 ├── Firmware/      # STM32F411CEU6 source code, drivers, and control logic
-├── Hardware/      # PCB schematics, layout files, BOM, and 3D chassis CAD
+├── Electronics/      # About electronics
+├── Hardware/      # 3D chassis and CAD files
+├── Media/      # source images
 └── README.md
