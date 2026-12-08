@@ -1,13 +1,12 @@
 /*
  * mpu6050.c
  *
- *  Created on: Nov 13, 2019
- *      Author: Bulanov Konstantin
+ * Created on: Nov 13, 2019
+ * Author: Bulanov Konstantin
  *
- *  Contact information
- *  -------------------
- *
- * e-mail   :  leech001@gmail.com
+ * Contact information
+ * -------------------
+ * e-mail : leech001@gmail.com
  */
 
 /*
@@ -21,14 +20,21 @@
  * |
  * | This program is distributed in the hope that it will be useful,
  * | but WITHOUT ANY WARRANTY; without even the implied warranty of
- * | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
  * | GNU General Public License for more details.
  * |
  * | You should have received a copy of the GNU General Public License
- * | along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ * | along with this program. If not, see <http://www.gnu.org/licenses/>.
  * |
  * | Kalman filter algorithm used from https://github.com/TKJElectronics/KalmanFilter
  * |---------------------------------------------------------------------------------
+ *
+ * Modifications (this copy):
+ *  - No dependency on i2c.h; uses the I2C handle passed in (e.g. &hi2c2)
+ *  - MPU6050_ADDR moved to the header so it can be overridden
+ *  - Accel_Z_corrector set to the datasheet value (16384 LSB/g at +-2g)
+ *  - Kalman timer / angles are initialised (no huge first dt)
+ *  - I2C errors are detected and returned instead of using stale buffer data
  */
 
 #include <math.h>
@@ -45,12 +51,25 @@
 #define GYRO_CONFIG_REG 0x1B
 #define GYRO_XOUT_H_REG 0x43
 
-// Setup MPU6050
-#define MPU6050_ADDR 0xD0
-const uint16_t i2c_timeout = 100;
-const double Accel_Z_corrector = 14418.0;
+/* Gyro full-scale range. Keep these two in sync:
+ *   0x00 = +-250 dps  -> 131.0 LSB/dps
+ *   0x08 = +-500 dps  -> 65.5
+ *   0x10 = +-1000 dps -> 32.8
+ *   0x18 = +-2000 dps -> 16.4
+ * If the robot spins faster than the range, the reading clips and any
+ * integrated angle comes out too small. */
+#define GYRO_CONFIG_VALUE 0x10
+#define GYRO_LSB_PER_DPS  32.8
 
-uint32_t timer;
+const uint16_t i2c_timeout = 100;
+
+/* +-2g range -> 16384 LSB/g. (The original repo used 14418.0, which is the
+ * author's own calibration for his particular sensor and makes Az read ~1.14 g
+ * on a flat, still board.) */
+const double Accel_Z_corrector = 16384.0;
+
+static uint32_t timer;
+static uint8_t kalman_seeded = 0;
 
 Kalman_t KalmanX = {
     .Q_angle = 0.001f,
@@ -65,12 +84,14 @@ Kalman_t KalmanY = {
 
 uint8_t MPU6050_Init(I2C_HandleTypeDef *I2Cx)
 {
-    uint8_t check;
+    uint8_t check = 0;
     uint8_t Data;
 
     // check device ID WHO_AM_I
-
-    HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, WHO_AM_I_REG, 1, &check, 1, i2c_timeout);
+    if (HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, WHO_AM_I_REG, 1, &check, 1, i2c_timeout) != HAL_OK)
+    {
+        return 1;
+    }
 
     if (check == 104) // 0x68 will be returned by the sensor if everything goes well
     {
@@ -83,84 +104,93 @@ uint8_t MPU6050_Init(I2C_HandleTypeDef *I2Cx)
         HAL_I2C_Mem_Write(I2Cx, MPU6050_ADDR, SMPLRT_DIV_REG, 1, &Data, 1, i2c_timeout);
 
         // Set accelerometer configuration in ACCEL_CONFIG Register
-        // XA_ST=0,YA_ST=0,ZA_ST=0, FS_SEL=0 -> � 2g
+        // XA_ST=0,YA_ST=0,ZA_ST=0, FS_SEL=0 -> +-2g
         Data = 0x00;
         HAL_I2C_Mem_Write(I2Cx, MPU6050_ADDR, ACCEL_CONFIG_REG, 1, &Data, 1, i2c_timeout);
 
         // Set Gyroscopic configuration in GYRO_CONFIG Register
-        // XG_ST=0,YG_ST=0,ZG_ST=0, FS_SEL=0 -> � 250 �/s
-        Data = 0x00;
+        // XG_ST=0,YG_ST=0,ZG_ST=0, FS_SEL set by GYRO_CONFIG_VALUE
+        Data = GYRO_CONFIG_VALUE;
         HAL_I2C_Mem_Write(I2Cx, MPU6050_ADDR, GYRO_CONFIG_REG, 1, &Data, 1, i2c_timeout);
+
+        // Start the Kalman time base fresh and re-seed the angles on first read
+        timer = HAL_GetTick();
+        kalman_seeded = 0;
+
         return 0;
     }
     return 1;
 }
 
-void MPU6050_Read_Accel(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
+HAL_StatusTypeDef MPU6050_Read_Accel(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
 {
     uint8_t Rec_Data[6];
 
     // Read 6 BYTES of data starting from ACCEL_XOUT_H register
-
-    HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, ACCEL_XOUT_H_REG, 1, Rec_Data, 6, i2c_timeout);
+    HAL_StatusTypeDef st = HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, ACCEL_XOUT_H_REG, 1, Rec_Data, 6, i2c_timeout);
+    if (st != HAL_OK)
+        return st;
 
     DataStruct->Accel_X_RAW = (int16_t)(Rec_Data[0] << 8 | Rec_Data[1]);
     DataStruct->Accel_Y_RAW = (int16_t)(Rec_Data[2] << 8 | Rec_Data[3]);
     DataStruct->Accel_Z_RAW = (int16_t)(Rec_Data[4] << 8 | Rec_Data[5]);
 
     /*** convert the RAW values into acceleration in 'g'
-         we have to divide according to the Full scale value set in FS_SEL
-         I have configured FS_SEL = 0. So I am dividing by 16384.0
-         for more details check ACCEL_CONFIG Register              ****/
-
+         FS_SEL = 0 -> divide by 16384.0 ****/
     DataStruct->Ax = DataStruct->Accel_X_RAW / 16384.0;
     DataStruct->Ay = DataStruct->Accel_Y_RAW / 16384.0;
     DataStruct->Az = DataStruct->Accel_Z_RAW / Accel_Z_corrector;
+
+    return HAL_OK;
 }
 
-void MPU6050_Read_Gyro(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
+HAL_StatusTypeDef MPU6050_Read_Gyro(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
 {
     uint8_t Rec_Data[6];
 
     // Read 6 BYTES of data starting from GYRO_XOUT_H register
-
-    HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, GYRO_XOUT_H_REG, 1, Rec_Data, 6, i2c_timeout);
+    HAL_StatusTypeDef st = HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, GYRO_XOUT_H_REG, 1, Rec_Data, 6, i2c_timeout);
+    if (st != HAL_OK)
+        return st;
 
     DataStruct->Gyro_X_RAW = (int16_t)(Rec_Data[0] << 8 | Rec_Data[1]);
     DataStruct->Gyro_Y_RAW = (int16_t)(Rec_Data[2] << 8 | Rec_Data[3]);
     DataStruct->Gyro_Z_RAW = (int16_t)(Rec_Data[4] << 8 | Rec_Data[5]);
 
-    /*** convert the RAW values into dps (�/s)
-         we have to divide according to the Full scale value set in FS_SEL
-         I have configured FS_SEL = 0. So I am dividing by 131.0
-         for more details check GYRO_CONFIG Register              ****/
+    /*** convert the RAW values into dps (deg/s)
+         divide by GYRO_LSB_PER_DPS ****/
+    DataStruct->Gx = DataStruct->Gyro_X_RAW / GYRO_LSB_PER_DPS;
+    DataStruct->Gy = DataStruct->Gyro_Y_RAW / GYRO_LSB_PER_DPS;
+    DataStruct->Gz = DataStruct->Gyro_Z_RAW / GYRO_LSB_PER_DPS;
 
-    DataStruct->Gx = DataStruct->Gyro_X_RAW / 131.0;
-    DataStruct->Gy = DataStruct->Gyro_Y_RAW / 131.0;
-    DataStruct->Gz = DataStruct->Gyro_Z_RAW / 131.0;
+    return HAL_OK;
 }
 
-void MPU6050_Read_Temp(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
+HAL_StatusTypeDef MPU6050_Read_Temp(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
 {
     uint8_t Rec_Data[2];
     int16_t temp;
 
     // Read 2 BYTES of data starting from TEMP_OUT_H_REG register
-
-    HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, TEMP_OUT_H_REG, 1, Rec_Data, 2, i2c_timeout);
+    HAL_StatusTypeDef st = HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, TEMP_OUT_H_REG, 1, Rec_Data, 2, i2c_timeout);
+    if (st != HAL_OK)
+        return st;
 
     temp = (int16_t)(Rec_Data[0] << 8 | Rec_Data[1]);
     DataStruct->Temperature = (float)((int16_t)temp / (float)340.0 + (float)36.53);
+
+    return HAL_OK;
 }
 
-void MPU6050_Read_All(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
+HAL_StatusTypeDef MPU6050_Read_All(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
 {
     uint8_t Rec_Data[14];
     int16_t temp;
 
     // Read 14 BYTES of data starting from ACCEL_XOUT_H register
-
-    HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, ACCEL_XOUT_H_REG, 1, Rec_Data, 14, i2c_timeout);
+    HAL_StatusTypeDef st = HAL_I2C_Mem_Read(I2Cx, MPU6050_ADDR, ACCEL_XOUT_H_REG, 1, Rec_Data, 14, i2c_timeout);
+    if (st != HAL_OK)
+        return st;
 
     DataStruct->Accel_X_RAW = (int16_t)(Rec_Data[0] << 8 | Rec_Data[1]);
     DataStruct->Accel_Y_RAW = (int16_t)(Rec_Data[2] << 8 | Rec_Data[3]);
@@ -174,13 +204,14 @@ void MPU6050_Read_All(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
     DataStruct->Ay = DataStruct->Accel_Y_RAW / 16384.0;
     DataStruct->Az = DataStruct->Accel_Z_RAW / Accel_Z_corrector;
     DataStruct->Temperature = (float)((int16_t)temp / (float)340.0 + (float)36.53);
-    DataStruct->Gx = DataStruct->Gyro_X_RAW / 131.0;
-    DataStruct->Gy = DataStruct->Gyro_Y_RAW / 131.0;
-    DataStruct->Gz = DataStruct->Gyro_Z_RAW / 131.0;
+    DataStruct->Gx = DataStruct->Gyro_X_RAW / GYRO_LSB_PER_DPS;
+    DataStruct->Gy = DataStruct->Gyro_Y_RAW / GYRO_LSB_PER_DPS;
+    DataStruct->Gz = DataStruct->Gyro_Z_RAW / GYRO_LSB_PER_DPS;
 
     // Kalman angle solve
     double dt = (double)(HAL_GetTick() - timer) / 1000;
     timer = HAL_GetTick();
+
     double roll;
     double roll_sqrt = sqrt(
         DataStruct->Accel_X_RAW * DataStruct->Accel_X_RAW + DataStruct->Accel_Z_RAW * DataStruct->Accel_Z_RAW);
@@ -193,6 +224,19 @@ void MPU6050_Read_All(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
         roll = 0.0;
     }
     double pitch = atan2(-DataStruct->Accel_X_RAW, DataStruct->Accel_Z_RAW) * RAD_TO_DEG;
+
+    // First sample after init: start the filters at the measured angle
+    // instead of 0 so they don't take seconds to converge.
+    if (!kalman_seeded)
+    {
+        KalmanX.angle = roll;
+        KalmanY.angle = pitch;
+        DataStruct->KalmanAngleX = roll;
+        DataStruct->KalmanAngleY = pitch;
+        kalman_seeded = 1;
+        return HAL_OK;
+    }
+
     if ((pitch < -90 && DataStruct->KalmanAngleY > 90) || (pitch > 90 && DataStruct->KalmanAngleY < -90))
     {
         KalmanY.angle = pitch;
@@ -205,6 +249,8 @@ void MPU6050_Read_All(I2C_HandleTypeDef *I2Cx, MPU6050_t *DataStruct)
     if (fabs(DataStruct->KalmanAngleY) > 90)
         DataStruct->Gx = -DataStruct->Gx;
     DataStruct->KalmanAngleX = Kalman_getAngle(&KalmanX, roll, DataStruct->Gx, dt);
+
+    return HAL_OK;
 }
 
 double Kalman_getAngle(Kalman_t *Kalman, double newAngle, double newRate, double dt)
@@ -235,4 +281,4 @@ double Kalman_getAngle(Kalman_t *Kalman, double newAngle, double newRate, double
     Kalman->P[1][1] -= K[1] * P01_temp;
 
     return Kalman->angle;
-};
+}
