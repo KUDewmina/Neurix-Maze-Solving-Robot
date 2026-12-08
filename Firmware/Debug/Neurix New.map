@@ -1612,7 +1612,7 @@ Discarded input sections
  .debug_macro   0x00000000       0x16 ./Core/Src/uart_transmit.o
  .debug_macro   0x00000000       0x20 ./Core/Src/uart_transmit.o
  .debug_line    0x00000000      0xadc ./Core/Src/uart_transmit.o
- .debug_str     0x00000000    0x97ff2 ./Core/Src/uart_transmit.o
+ .debug_str     0x00000000    0x98013 ./Core/Src/uart_transmit.o
  .comment       0x00000000       0x44 ./Core/Src/uart_transmit.o
  .debug_frame   0x00000000       0xc8 ./Core/Src/uart_transmit.o
  .ARM.attributes
@@ -6685,52 +6685,52 @@ LOAD C:/ST/STM32CubeIDE_2.0.0/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.exte
  .debug_line    0x00015c54     0x19af ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim_ex.o
  .debug_line    0x00017603     0x25fc ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.o
 
-.debug_str      0x00000000    0xa0397
- .debug_str     0x00000000    0xa0397 ./Core/Src/display.o
-                              0x9434a (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/encoder.o
-                              0x97ea8 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/gyro_turn.o
-                              0x98d70 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/main.o
-                              0x9a83b (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/mpu6050.o
-                              0x98478 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/pid.o
-                              0x942dc (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/ssd1306.o
-                              0x97ae6 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/stm32f4xx_hal_msp.o
-                              0x95500 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/stm32f4xx_it.o
-                              0x948c0 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/syscalls.o
-                               0x99cd (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/sysmem.o
-                               0x776b (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Src/system_stm32f4xx.o
-                              0x94418 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Core/Startup/startup_stm32f411ceux.o
+.debug_str      0x00000000    0xa03e1
+ .debug_str     0x00000000    0xa03e1 ./Core/Src/display.o
+                              0x9436b (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/encoder.o
+                              0x97ec9 (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/gyro_turn.o
+                              0x98d91 (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/main.o
+                              0x9a85c (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/mpu6050.o
+                              0x98499 (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/pid.o
+                              0x942fd (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/ssd1306.o
+                              0x97b07 (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/stm32f4xx_hal_msp.o
+                              0x95521 (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/stm32f4xx_it.o
+                              0x948e1 (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/syscalls.o
+                               0x99ee (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/sysmem.o
+                               0x778c (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Src/system_stm32f4xx.o
+                              0x94439 (size before relaxing)
+ .debug_str     0x000a03e1        0x0 ./Core/Startup/startup_stm32f411ceux.o
                                  0x6d (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.o
                               0x94e44 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_adc.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_adc.o
                               0x949f3 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_cortex.o
                               0x94bae (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_dma.o
                               0x94820 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_gpio.o
                               0x94593 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.o
                               0x95429 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_rcc.o
                               0x9484c (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim.o
                               0x95790 (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim_ex.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim_ex.o
                               0x94f9c (size before relaxing)
- .debug_str     0x000a0397        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.o
+ .debug_str     0x000a03e1        0x0 ./Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.o
                               0x94e1b (size before relaxing)
 
 .comment        0x00000000       0x43
