@@ -120,6 +120,100 @@ uint8_t Gyro_Calibrate(void)
     return 1;
 }
 
+#define CURVE_SLOW_ZONE     30.0f   // deg before target to start slowing
+#define CURVE_MIN_PWM       40   //100  // creep speed near the end (lower = less overshoot, but may stall)
+#define CURVE_LEAD_S        0.08f   // seconds of coasting to predict (TUNE THIS FIRST)
+#define CURVE_BRAKE_PWM     400     // reverse pulse strength
+#define CURVE_BRAKE_MS      40      // reverse pulse length
+#define CURVE_SETTLE_MS     150     // keep measuring yaw after stopping
+
+float Gyro_Turn_Curve(int8_t dir, float angle_deg, int16_t outer_pwm,
+                      int16_t inner_pwm, uint32_t timeout_ms)
+{
+    float yaw = 0.0f;           // signed: + left, - right
+    float rate_filt = 0.0f;
+    uint8_t rate_init = 0;
+
+    uint32_t start = HAL_GetTick();
+    uint32_t last  = start;
+
+    while (1)
+    {
+        uint32_t now = HAL_GetTick();
+        if ((now - start) > timeout_ms)
+            break;
+
+        if (searching_mode == 2 && Button_UpdateMulti(2))
+        {
+            stop_requested = 1;
+            break;
+        }
+
+        if (MPU6050_Read_Gyro(&hi2c2, &MPU6050) != HAL_OK)
+        {
+            HAL_Delay(1);
+            continue;
+        }
+
+        now = HAL_GetTick();
+        float dt = (float)(now - last) / 1000.0f;
+        last = now;
+        if (dt <= 0.0f)
+            continue;
+
+        float rate = GYRO_SIGN * ((float)MPU6050.Gz - gyro_z_offset) * GYRO_SCALE;
+        yaw += rate * dt;
+
+        if (!rate_init) { rate_filt = rate; rate_init = 1; }
+        else rate_filt = 0.7f * rate_filt + 0.3f * rate;
+
+        // progress in the turn direction (always positive when turning correctly)
+        float done      = (float)dir * yaw;
+        float remaining = angle_deg - done;
+
+        // predicted angle after coasting: stop early so momentum finishes the turn
+        float predicted = done + (float)dir * rate_filt * CURVE_LEAD_S;
+        if (predicted >= angle_deg)
+            break;
+
+        // smooth slow-down, no hard clamp until the very end
+        float scale = 1.0f;
+        if (remaining < CURVE_SLOW_ZONE)
+            scale = remaining / CURVE_SLOW_ZONE;
+
+        int16_t outer = (int16_t)(outer_pwm * scale);
+        if (outer < CURVE_MIN_PWM) outer = CURVE_MIN_PWM;
+        int16_t inner = (int16_t)(inner_pwm * scale);
+
+        if (dir > 0) { Left_Motor_Control(inner); Right_Motor_Control(outer); }
+        else         { Left_Motor_Control(outer); Right_Motor_Control(inner); }
+
+        HAL_Delay(2);
+    }
+/*
+    // active brake: short reverse pulse on the driving wheel
+    if (dir > 0) Right_Motor_Control(-CURVE_BRAKE_PWM);
+    else         Left_Motor_Control(-CURVE_BRAKE_PWM);
+    HAL_Delay(CURVE_BRAKE_MS);
+    STOP(1);
+*/
+    // keep integrating while the robot settles so the returned yaw is real
+    uint32_t t0 = HAL_GetTick();
+    last = t0;
+    while ((HAL_GetTick() - t0) < CURVE_SETTLE_MS)
+    {
+        if (MPU6050_Read_Gyro(&hi2c2, &MPU6050) != HAL_OK) continue;
+        uint32_t n = HAL_GetTick();
+        float dt = (float)(n - last) / 1000.0f;
+        last = n;
+        if (dt <= 0.0f) continue;
+        yaw += GYRO_SIGN * ((float)MPU6050.Gz - gyro_z_offset) * GYRO_SCALE * dt;
+        HAL_Delay(2);
+    }
+
+    return yaw;
+}
+
 float Gyro_Drive_Straight(int16_t base_pwm, int32_t ticks, uint32_t timeout_ms)
 {
     float yaw = 0.0f;

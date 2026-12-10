@@ -113,6 +113,11 @@ float count_per_cell = 1950.0f;
 #define FAST_ACCEL_STEP    0.5f    // PWM gained per loop (about 10 ms)
 #define FAST_DECEL_STEP    1.5f    // PWM lost per loop
 
+#define CURVE_ENTRY_TICKS    175   // ticks BEFORE the turn-cell center where the curve begins
+#define CURVE_EXIT_TICKS     500   // ticks PAST the turn-cell center where the curve ends
+#define UTURN_ENTRY_TICKS    750//1000   // ticks BEFORE first turn-cell center where the U begins
+#define UTURN_EXIT_TICKS     1000 //1350  // ticks PAST the second turn-cell center where it ends
+
 float fast_cur_speed = 50.0f;
 
 // Set when button 2 is pressed during the return-to-start phase of the
@@ -129,6 +134,8 @@ uint8_t Left_barrier_available = 1;
 uint8_t Front_barrier_available = 0;
 
 uint8_t fast_accel_enabled = 1;
+
+uint8_t curve_mode = 0; // 0 = normal, 1 = curve
 
 #define PWM_MAX 99
 #define PWM_MIN 0
@@ -258,6 +265,7 @@ void Reset_Encoders(void);
 void TURN_MENU(void);
 void TURN_180(void);
 void TURN(int16_t target_ticks);
+void TurnRobotFast(Direction target_dir);
 void SPEED_SETTING(void);
 void Display_Counter(uint16_t delay);
 void Calibrate_At_Wall(void);
@@ -279,6 +287,7 @@ void CopyMaze(Cell dest[MAZE_SIZE][MAZE_SIZE], Cell src[MAZE_SIZE][MAZE_SIZE]);
 void getEncoderStatus(void);
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim);
 uint8_t CountStraightCells(void);
+uint8_t FastRun_Curved(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -350,6 +359,33 @@ int main(void)
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
 
+/*
+ // MoveForward_Encoder(1050);
+
+  while(1){
+      for (uint8_t i = 0; i < 4; i++) {
+          if (Button_UpdateMulti(i)) {
+              if (i == 0) {
+            	  HAL_Delay(1000);
+            	  Gyro_Turn_Curve(-1, 180.0f, 75, 30, 2000);
+            	  STOP(1);
+              }
+              if (i == 1) {
+            	  HAL_Delay(1000);
+            	  Gyro_Turn_Curve(-1, 90.0f, 70, 0, 2000);
+            	  STOP(1);
+              }
+              if (i == 2) {
+            	  //Gyro_Turn_Curve(-1, 180.0f, 75, 30, 2000);
+
+              }
+              if (i == 3) {
+            	  //Gyro_Turn_Curve(-1, 180.0f, 75, 30, 2000);
+              }
+          }
+      }
+
+  } */
 
   uint8_t exit_idle_mode = 0;
   uint8_t gyro_calibrated = 0;
@@ -390,7 +426,8 @@ int main(void)
           if (Button_UpdateMulti(i)) {
               if (i == 0) {
                   SPEED_SETTING();
-              }
+
+			  }
               if (i == 1) {
             	  fast_accel_enabled = !fast_accel_enabled;
             	  if (fast_accel_enabled) {
@@ -404,6 +441,7 @@ int main(void)
               if (i == 2) {
             	  if(gyro_calibrated==1){
                       DISPLAY("SEARCH","RUN");
+                      HAL_Delay(1000);
                       Display_Counter(500);
                       exit_idle_mode = 1;
             	  }else{
@@ -594,18 +632,24 @@ while(1)
       LED_Loop_NonBlocking();
 
       if(Button_UpdateMulti(0)){
-    	  SPEED_SETTING();
+    	  if(curve_mode == 0){
+			  curve_mode = 1;
+			  DISPLAY("CURVE", "ON");
+          }else{
+			  curve_mode = 0;
+		  	  DISPLAY("CURVE", "OFF");
+		  }
+    	  HAL_Delay(500);
       }
 
       if (Button_UpdateMulti(1)) {
-          fast_accel_enabled = !fast_accel_enabled;
-          if (fast_accel_enabled) {
-              DISPLAY("ACCEL", "ON");
-          } else {
-              DISPLAY("ACCEL", "OFF");
-          }
-          HAL_Delay(500);
-          DISPLAY("TEAM", "NEURIX");
+    	  fast_accel_enabled = !fast_accel_enabled;
+    	  if (fast_accel_enabled) {
+    	      DISPLAY("ACCEL", "ON");
+    	  } else {
+    	      DISPLAY("ACCEL", "OFF");
+    	  }
+    	  HAL_Delay(500);
       }
       // First press of Button 3: Ask for confirmation
       if (Button_UpdateMulti(3))
@@ -638,92 +682,111 @@ while(1)
           // If confirmed, execute Fast Run
           if (confirmed)
           {
-              // --- FAST RUN EXECUTION ---
-              DISPLAY("FAST","RUN");
-              Display_Counter(500);
 
-              uint8_t first = 1;
-              Right_barrier_available = 1;
-              Left_barrier_available = 1;
-              robot_x = 0;
-              robot_y = 0;
-              stop_requested = 0; // clear any stale manual-stop flag before starting
+              // --- FAST RUN EXECUTION ---
+
+        	  DISPLAY("FAST","RUN");
+        	  Display_Counter(500);
+
               CopyMaze(maze, solidmaze);
       	      maze[7][7].visited = 1;
       	      maze[7][8].visited = 1;
       	      maze[8][7].visited = 1;
       	      maze[8][8].visited = 1;
               updateFloodFillFastRun();
-              fast_cur_speed = target_speed;
 
-              uint8_t fast_running = 1;
-              while(fast_running)
-              {
-                  previous_Right_barrier_available = Right_barrier_available;
-                  previous_Left_barrier_available = Left_barrier_available;
+        	  if(curve_mode == 0){
 
-                  uint8_t straight_cells = first ? 0 : CountStraightCells();
+                  uint8_t first = 1;
+                  Right_barrier_available = 1;
+                  Left_barrier_available = 1;
+                  robot_x = 0;
+                  robot_y = 0;
+                  stop_requested = 0; // clear any stale manual-stop flag before starting
 
-                  go_straight_no_stop(previous_Right_barrier_available,
-                                      previous_Left_barrier_available,
-                                      &Right_barrier_available,
-                                      &Left_barrier_available,
-                                      &Front_barrier_available,
-                                      &units,
-                                      straight_cells);
+                  fast_cur_speed = target_speed;
 
-                  if (stop_requested)
+                  uint8_t fast_running = 1;
+                  while(fast_running)
                   {
-                      DISPLAY("MANUAL","STOP!");
-                      HAL_Delay(1000);
-                      STOP(75);
-                      fast_running = 0;
-                      stop_requested = 0;
-                      break;
+                      previous_Right_barrier_available = Right_barrier_available;
+                      previous_Left_barrier_available = Left_barrier_available;
+
+                      uint8_t straight_cells = first ? 0 : CountStraightCells();
+
+                      go_straight_no_stop(previous_Right_barrier_available,
+                                          previous_Left_barrier_available,
+                                          &Right_barrier_available,
+                                          &Left_barrier_available,
+                                          &Front_barrier_available,
+                                          &units,
+                                          straight_cells);
+
+                      if (stop_requested)
+                      {
+                          DISPLAY("MANUAL","STOP!");
+                          HAL_Delay(1000);
+                          STOP(75);
+                          fast_running = 0;
+                          stop_requested = 0;
+                          break;
+                      }
+
+                      if (first == 1) {
+                           if (Right_barrier_available == 1){
+                               robot_dir = RIGHT;
+                           }
+                           else if (Left_barrier_available == 1){
+                               robot_dir = UP;
+                           }
+                           first = 0;
+                      }
+
+                      if (robot_dir == UP){
+                          robot_y = robot_y + units;
+                      }
+                      else if (robot_dir == DOWN){
+                          robot_y = robot_y - units;
+                      }
+                      else if (robot_dir == RIGHT){
+                          robot_x = robot_x + units;
+                      }
+                      else if (robot_dir == LEFT){
+                          robot_x = robot_x - units;
+                      }
+
+                      if (((robot_x == 7) || (robot_x == 8)) && ((robot_y == 7) || (robot_y == 8))){
+                          STOP(75);
+                          fast_running = 0;
+                      }
+
+                      next_dir = ChooseNextDirection();
+                      if (!(robot_dir == next_dir)){
+
+                    	  fast_cur_speed = target_speed;
+
+                        	if(Front_barrier_available){
+                        		Calibrate_At_Wall();
+                        	}else{
+                        		STOP(75);
+                        	}
+                      }
+                      TurnRobot(next_dir);
+                      robot_dir = next_dir;
                   }
 
-                  if (first == 1) {
-                       if (Right_barrier_available == 1){
-                           robot_dir = RIGHT;
-                       }
-                       else if (Left_barrier_available == 1){
-                           robot_dir = UP;
-                       }
-                       first = 0;
-                  }
+        	  }else{
 
-                  if (robot_dir == UP){
-                      robot_y = robot_y + units;
-                  }
-                  else if (robot_dir == DOWN){
-                      robot_y = robot_y - units;
-                  }
-                  else if (robot_dir == RIGHT){
-                      robot_x = robot_x + units;
-                  }
-                  else if (robot_dir == LEFT){
-                      robot_x = robot_x - units;
-                  }
-
-                  if (((robot_x == 7) || (robot_x == 8)) && ((robot_y == 7) || (robot_y == 8))){
-                      STOP(75);
-                      fast_running = 0;
-                  }
-
-                  next_dir = ChooseNextDirection();
-                  if (!(robot_dir == next_dir)){
-
-                	  fast_cur_speed = target_speed;
-
-                    	if(Front_barrier_available){
-                    		Calibrate_At_Wall();
-                    	}else{
-                    		STOP(75);
-                    	}
-                  }
-                  TurnRobot(next_dir);
-                  robot_dir = next_dir;
-              }
+            	  if (!FastRun_Curved()) {
+            	      DISPLAY("NO", "PATH");
+            	      HAL_Delay(1000);
+            	  }
+            	  else if (stop_requested) {
+            	      DISPLAY("MANUAL", "STOP!");
+            	      HAL_Delay(1000);
+            	      stop_requested = 0;
+            	  }
+        	  }
 
 			  DISPLAY("DONE","FAST RUN");
 			  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
@@ -731,6 +794,9 @@ while(1)
 			  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
 			  HAL_Delay(100);
 			  HAL_GPIO_WritePin(GPIOB, LED_Pin, GPIO_PIN_SET);
+
+
+
 
           }
       }
@@ -1627,6 +1693,51 @@ void TurnRobot(Direction target_dir)
 
 }
 
+void TurnRobotFast(Direction target_dir)
+{
+    int8_t diff = target_dir - robot_dir;
+
+    // Normalize to range -2 to +2
+    if (diff > 2)  diff -= 4;
+    if (diff < -2) diff += 4;
+
+    uint8_t RB = Right_barrier_available;
+    uint8_t LB = Left_barrier_available;
+    uint8_t FB = Front_barrier_available;
+
+    switch (diff)
+    {
+        case 0:{
+            // No turn
+            break;
+        }
+        case 1:{
+            // Turn right 90°
+        	Right_barrier_available = 0;
+        	Left_barrier_available = FB;
+        	Gyro_Turn_Curve(-1, 100.0f, 600, 0, 2000);
+            break;
+        }
+        case -1:{
+            // Turn left 90°
+        	Right_barrier_available = FB;
+        	Left_barrier_available = 0;
+        	Gyro_Turn_Curve(1, 100.0f, 600, 0, 2000);
+            break;
+        }
+        case 2:
+        case -2:{
+            // Turn 180°
+        	Right_barrier_available = LB;
+        	Left_barrier_available = RB;
+        	Gyro_Turn_Curve(1, 180.0f, 600, 0, 2000);
+            break;
+        }
+    }
+
+
+}
+
 void CopyMaze(Cell dest[MAZE_SIZE][MAZE_SIZE], Cell src[MAZE_SIZE][MAZE_SIZE])
 {
     for (int y = 0; y < MAZE_SIZE; y++) {
@@ -1671,7 +1782,7 @@ void Go_Straight(uint8_t RBA, uint8_t LBA, uint8_t *NRBA, uint8_t *NLBA, uint8_t
     int16_t barrier_unchanged_count = nav.barrier_unchanged;
 
     int base_speed = target_speed;
-    float danger_speed = 15;
+    float danger_speed = 20.0f;
 
     /* encoder counts (declared here so they can be used after the loop) */
     int16_t Right_encoder_count = 0, Left_encoder_count = 0;
@@ -2077,7 +2188,7 @@ void go_straight_no_stop(uint8_t RBA, uint8_t LBA, uint8_t *NRBA, uint8_t *NLBA,
     int16_t barrier_unchanged_count = nav.barrier_unchanged;
 
     int base_speed = target_speed;
-    float danger_speed = 15;
+    float danger_speed = 30.0f;
     int16_t Right_encoder_count = 0, Left_encoder_count = 0;
 
     /* gyro state */
@@ -2430,6 +2541,370 @@ void go_straight_no_stop(uint8_t RBA, uint8_t LBA, uint8_t *NRBA, uint8_t *NLBA,
     *NLBA = Left_barrier_available;
     *NFBA = Front_barrier_available;
     *units = (uint8_t)r;
+}
+
+/* =====================================================================
+ *                    CURVED FAST RUN (no stop at junctions)
+ * ===================================================================== */
+
+/* ---- TUNE THESE ---- */
+
+#define FAST_STOP_TICKS      75    // same value you pass to STOP() at the goal
+#define FAST_WALL_SIDE_CM    20.0f // side sensor sees a wall if below this
+#define FAST_WALL_INCL_CM    12.5f // inclined sensor sees a wall if below this
+#define FAST_FRONT_EMERG_CM  4.0f  // emergency brake if front wall this close
+#define FAST_MODE_DEBOUNCE   3     // loops a new wall mode must persist
+#define MAX_PATH_SEGS        128
+
+typedef struct {
+    Direction dir;
+    uint8_t   cells;
+} PathSeg;
+
+static PathSeg fast_path[MAX_PATH_SEGS];
+static NavThresholds fast_nav_base;
+
+static uint8_t Passable(uint8_t x, uint8_t y, Direction d)
+{
+    switch (d) {
+        case UP:    return (!maze[x][y].walls.up    && y < MAZE_SIZE - 1);
+        case RIGHT: return (!maze[x][y].walls.right && x < MAZE_SIZE - 1);
+        case DOWN:  return (!maze[x][y].walls.down  && y > 0);
+        default:    return (!maze[x][y].walls.left  && x > 0);
+    }
+}
+
+static void StepXY(uint8_t *x, uint8_t *y, Direction d)
+{
+    if      (d == UP)    (*y)++;
+    else if (d == DOWN)  (*y)--;
+    else if (d == RIGHT) (*x)++;
+    else                 (*x)--;
+}
+
+/* Walk the flood-fill from (0,0) to the goal and compress into straight segments.
+ * Ties prefer continuing straight. Returns number of segments (0 = no path). */
+static uint8_t BuildFastPath(Direction start_dir)
+{
+    uint8_t x = 0, y = 0, n = 0;
+    Direction cur = start_dir;
+    uint16_t guard = 0;
+
+    while (maze[x][y].distance != 0)
+    {
+        if (maze[x][y].distance == 255 || ++guard > MAZE_SIZE * MAZE_SIZE)
+            return 0;
+
+        Direction best = cur;
+        uint8_t min_d = 255;
+
+        for (uint8_t k = 0; k < 4; k++) {
+            Direction d = (Direction)((cur + k) & 3);   // cur first -> straight wins ties
+            if (!Passable(x, y, d)) continue;
+            uint8_t nx = x, ny = y;
+            StepXY(&nx, &ny, d);
+            if (maze[nx][ny].distance < min_d) {
+                min_d = maze[nx][ny].distance;
+                best = d;
+            }
+        }
+        if (min_d == 255) return 0;
+
+        if (n > 0 && fast_path[n - 1].dir == best) {
+            fast_path[n - 1].cells++;
+        } else {
+            if (n >= MAX_PATH_SEGS) return 0;
+            fast_path[n].dir = best;
+            fast_path[n].cells = 1;
+            n++;
+        }
+        StepXY(&x, &y, best);
+        cur = best;
+    }
+    return n;
+}
+
+/* Drive target_ticks using encoders only (no sensor-based ending).
+ * Wall PID + gyro keep it straight. Returns 1 if manually stopped. */
+static uint8_t FastStraight(int32_t target_ticks, float cruise, float exit_speed)
+{
+    const float gyro_z_offset = Gyro_Get_Z_Offset();
+    const float danger_speed = 15.0f;
+
+    float yaw = 0.0f, yaw_integral = 0.0f, rate_filt = 0.0f;
+    uint8_t rate_init = 0;
+    float integral = 0.0f, last_error = 0.0f;
+    float spot_from_right = 0.0f, spot_from_left = 0.0f;
+    float corr = 0.0f;
+
+    uint8_t mode = 4, cand_mode = 4, cand_cnt = 0;
+    uint32_t last = HAL_GetTick();
+
+    Reset_Encoders();
+
+    while (1)
+    {
+        LED_Loop_NonBlocking();
+
+        if (Button_UpdateMulti(2)) {
+            stop_requested = 1;
+            Left_Motor_Control(0);
+            Right_Motor_Control(0);
+            return 1;
+        }
+
+        /* ---- sensors ---- */
+        float d[6];
+        for (int i = 0; i < 6; i++) {
+            float v = (adc_buffer[i] * 3.3f) / 4095.0f;
+            d[i] = (v > 0.24f) ? 4.9f / (v - 0.075f) : 30.0f;
+        }
+        float Front_distance = (d[3] + d[1]) / 2.0f;
+        float Right_distance = d[0];
+        float Left_distance  = d[5];
+        float Right_incl     = d[2];
+        float Left_incl      = d[4];
+
+        /* ---- distance travelled ---- */
+        int32_t travelled = ((int32_t)Get_Right_Encoder() + (int32_t)Get_Left_Encoder()) / 2;
+        int32_t remaining = target_ticks - travelled;
+
+        if (remaining <= 0) break;
+        if (Front_distance < FAST_FRONT_EMERG_CM) break;   // safety only
+
+        /* ---- wall mode (debounced, stateless: no gap thresholds) ---- */
+        uint8_t r_ok = (Right_distance < FAST_WALL_SIDE_CM) && (Right_incl < FAST_WALL_INCL_CM);
+        uint8_t l_ok = (Left_distance  < FAST_WALL_SIDE_CM) && (Left_incl  < FAST_WALL_INCL_CM);
+        uint8_t want = (r_ok && l_ok) ? 1 : (r_ok ? 2 : (l_ok ? 3 : 4));
+
+        if (want != mode) {
+            if (want == cand_mode) cand_cnt++;
+            else { cand_mode = want; cand_cnt = 1; }
+
+            if (cand_cnt >= FAST_MODE_DEBOUNCE) {
+                mode = want;
+                cand_cnt = 0;
+                integral = 0; last_error = 0;
+                yaw = 0; yaw_integral = 0;
+                if (mode == 2) spot_from_right = Right_distance;
+                if (mode == 3) spot_from_left  = Left_distance;
+            }
+        } else {
+            cand_mode = mode;
+            cand_cnt = 0;
+        }
+
+        /* ---- speed profile + nav profile ---- */
+        float target_now = cruise;
+        if (remaining < FAST_DECEL_TICKS) {
+            float t = (float)remaining / (float)FAST_DECEL_TICKS;
+            target_now = exit_speed + (cruise - exit_speed) * t;
+        }
+        if (fast_cur_speed < target_now) {
+            fast_cur_speed += FAST_ACCEL_STEP;
+            if (fast_cur_speed > target_now) fast_cur_speed = target_now;
+        } else if (fast_cur_speed > target_now) {
+            fast_cur_speed -= FAST_DECEL_STEP;
+            if (fast_cur_speed < target_now) fast_cur_speed = target_now;
+        }
+
+        if      (fast_cur_speed >= 66.0f) nav = speed_profiles[5];
+        else if (fast_cur_speed >= 58.0f) nav = speed_profiles[4];
+        else                              nav = fast_nav_base;
+
+        /* ---- wall PID ---- */
+        float output = 0.0f, error;
+        if (mode == 1) {
+            error = Left_distance - Right_distance;
+            if (fabsf(error) < 0.5f) error = 0;
+            integral += error;
+            output = nav.mode1_kp * error + nav.mode1_ki * integral + nav.mode1_kd * (error - last_error);
+            last_error = error;
+        } else if (mode == 2) {
+            error = spot_from_right - Right_distance;
+            integral += error;
+            output = nav.mode2_kp * error + nav.mode2_ki * integral + nav.mode2_kd * (error - last_error);
+            last_error = error;
+        } else if (mode == 3) {
+            error = Left_distance - spot_from_left;
+            integral += error;
+            output = nav.mode3_kp * error + nav.mode3_ki * integral + nav.mode3_kd * (error - last_error);
+            last_error = error;
+        }
+
+        /* ---- gyro ---- */
+        uint32_t now = HAL_GetTick();
+        if (MPU6050_Read_Gyro(&hi2c2, &MPU6050) == HAL_OK)
+        {
+            float dt = (float)(now - last) / 1000.0f;
+            last = now;
+            if (dt > 0.0f)
+            {
+                float rate = GYRO_SIGN * ((float)MPU6050.Gz - gyro_z_offset);
+                if (!rate_init) { rate_filt = rate; rate_init = 1; }
+                else rate_filt = (1.0f - RATE_FILT_ALPHA) * rate_filt + RATE_FILT_ALPHA * rate;
+
+                yaw += rate * dt * GYRO_SCALE;
+                yaw_integral += yaw * dt;
+                if (yaw_integral >  50.0f) yaw_integral =  50.0f;
+                if (yaw_integral < -50.0f) yaw_integral = -50.0f;
+
+                if (mode == 4)
+                    corr = STRAIGHT_KP * yaw + STRAIGHT_KI * yaw_integral + STRAIGHT_KD * rate_filt;
+                else
+                    corr = STRAIGHT_KD * rate_filt;
+
+                if (corr >  STRAIGHT_MAX_CORR) corr =  STRAIGHT_MAX_CORR;
+                if (corr < -STRAIGHT_MAX_CORR) corr = -STRAIGHT_MAX_CORR;
+            }
+        }
+        else {
+            corr = 0.0f;   // gyro read failed: skip this correction, don't stall
+        }
+
+        /* ---- motors ---- */
+        float l, r;
+        if ((fabsf(output) > 10.0f) || (Right_incl < 3.0f) || (Left_incl < 3.0f)) {
+            l = danger_speed - output;
+            r = danger_speed + output;
+        } else {
+            l = fast_cur_speed - 0.5f * output + corr;
+            r = fast_cur_speed + 0.5f * output - corr;
+        }
+        if (l > PWM_MAX) l = PWM_MAX;
+        if (l < PWM_MIN) l = PWM_MIN;
+        if (r > PWM_MAX) r = PWM_MAX;
+        if (r < PWM_MIN) r = PWM_MIN;
+
+        Left_Motor_Control((int16_t)l);
+        Right_Motor_Control((int16_t)r);
+
+        HAL_Delay(10);
+    }
+    return 0;   // motors left running on purpose: the curve (or STOP) takes over
+}
+
+/* Non-stopping turn between two travel directions */
+static void FastCurve(Direction from, Direction to)
+{
+    int8_t diff = (int8_t)to - (int8_t)from;
+    if (diff >  2) diff -= 4;
+    if (diff < -2) diff += 4;
+
+    if (diff == 1)       Gyro_Turn_Curve(-1, 80.0f, 70, 0, 2000);   // right
+    else if (diff == -1) Gyro_Turn_Curve( 1, 80.0f, 70, 0, 2000);   // left
+    else if (diff != 0) {                                             // U-turn: shouldn't happen
+        STOP(FAST_STOP_TICKS);
+        robot_dir = from;
+        TurnRobot(to);
+    }
+    fast_cur_speed = (float)target_speed;
+}
+
+/* ---- U-turn (hairpin) settings ---- */
+#define USE_UTURN_CURVE      1     // 0 = always use two 90° curves
+#define UTURN_OUTER_PWM      75
+#define UTURN_INNER_PWM      30
+
+#define FAST_COUNT_PER_CELL  1800.0f   // ticks per cell during the curved fast run only
+
+/* +1 = right turn, -1 = left turn, 0 = straight, +/-2 = reversal */
+static int8_t TurnDiff(Direction from, Direction to)
+{
+    int8_t diff = (int8_t)to - (int8_t)from;
+    if (diff >  2) diff -= 4;
+    if (diff < -2) diff += 4;
+    return diff;
+}
+
+/* One continuous 180° curve through a 1-cell hairpin.
+ * sign: +1 = right hairpin, -1 = left hairpin */
+static void FastUTurn(int8_t sign)
+{
+    if (sign > 0) Gyro_Turn_Curve(-1, 170.0f, UTURN_OUTER_PWM, UTURN_INNER_PWM, 2000);
+    else          Gyro_Turn_Curve( 1, 170.0f, UTURN_OUTER_PWM, UTURN_INNER_PWM, 2000);
+
+    fast_cur_speed = (float)target_speed;
+    Left_Motor_Control((int16_t)fast_cur_speed);
+    Right_Motor_Control((int16_t)fast_cur_speed);
+}
+/* Runs the whole fast run. Returns 0 if no path, 1 otherwise. */
+uint8_t FastRun_Curved(void)
+{
+    fast_nav_base = nav;
+
+    Direction heading = (!maze[0][0].walls.right) ? RIGHT : UP;
+    uint8_t n = BuildFastPath(heading);
+    if (n == 0) return 0;
+
+    robot_dir = heading;
+    if (fast_path[0].dir != heading) {
+        TurnRobot(fast_path[0].dir);
+    }
+    robot_dir = fast_path[0].dir;
+
+    fast_cur_speed = (float)target_speed;
+
+    uint8_t i = 0;
+    int32_t start_trim = 0;      // ticks the previous curve already covered
+
+    while (i < n)
+    {
+        uint8_t is_last = (i == n - 1);
+
+        /* hairpin = 1-cell segment between two turns in the same direction */
+        uint8_t uturn = 0;
+        int8_t  uturn_sign = 0;
+#if USE_UTURN_CURVE
+        if (i + 2 < n && fast_path[i + 1].cells == 1) {
+            int8_t d1 = TurnDiff(fast_path[i].dir,     fast_path[i + 1].dir);
+            int8_t d2 = TurnDiff(fast_path[i + 1].dir, fast_path[i + 2].dir);
+            if ((d1 == 1 || d1 == -1) && d1 == d2) {
+                uturn = 1;
+                uturn_sign = d1;
+            }
+        }
+#endif
+
+        int32_t dist = (int32_t)(fast_path[i].cells * FAST_COUNT_PER_CELL) - start_trim;
+        if (is_last)      dist -= FAST_STOP_TICKS;
+        else if (uturn)   dist -= UTURN_ENTRY_TICKS;
+        else              dist -= CURVE_ENTRY_TICKS;
+
+        float cruise = (float)target_speed;
+        if (fast_accel_enabled && fast_path[i].cells >= FAST_MIN_CELLS) {
+            cruise += FAST_EXTRA_SPEED;
+            if (cruise > FAST_MAX_SPEED) cruise = FAST_MAX_SPEED;
+        }
+
+        if (dist > 0) {
+            if (FastStraight(dist, cruise, (float)target_speed)) {
+                nav = fast_nav_base;
+                STOP(FAST_STOP_TICKS);
+                return 1;                       // manual stop
+            }
+        }
+
+        if (is_last) {
+            STOP(FAST_STOP_TICKS);
+            break;
+        }
+
+        if (uturn) {
+            FastUTurn(uturn_sign);
+            robot_dir  = fast_path[i + 2].dir;
+            start_trim = UTURN_EXIT_TICKS;
+            i += 2;                             // the 1-cell segment was driven inside the U
+        } else {
+            FastCurve(fast_path[i].dir, fast_path[i + 1].dir);
+            robot_dir  = fast_path[i + 1].dir;
+            start_trim = CURVE_EXIT_TICKS;
+            i += 1;
+        }
+    }
+
+    nav = fast_nav_base;
+    return 1;
 }
 
 void updateFloodFillFastRun(void)

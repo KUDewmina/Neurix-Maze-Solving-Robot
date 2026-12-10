@@ -36,5 +36,7 @@ float Gyro_Get_Z_Offset(void);
  * Returns the yaw actually reached (deg), so you can print the error. */
 float TURN_GYRO(float target_deg);
 float Gyro_Drive_Straight(int16_t base_pwm, int32_t ticks, uint32_t timeout_ms);
+float Gyro_Turn_Curve(int8_t dir, float angle_deg, int16_t outer_pwm,
+                      int16_t inner_pwm, uint32_t timeout_ms);
 
 #endif /* INC_GYRO_TURN_H_ */
