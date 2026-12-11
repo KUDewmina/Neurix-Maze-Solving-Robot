@@ -30,6 +30,8 @@
 #include "mpu6050.h"
 #include "gyro_turn.h"
 #include "encoder.h"
+#include <string.h>
+
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -387,9 +389,9 @@ int main(void)
 
   } */
 
+
   uint8_t exit_idle_mode = 0;
   uint8_t gyro_calibrated = 0;
-
 
   while (!exit_idle_mode) {
 
@@ -426,7 +428,6 @@ int main(void)
           if (Button_UpdateMulti(i)) {
               if (i == 0) {
                   SPEED_SETTING();
-
 			  }
               if (i == 1) {
             	  fast_accel_enabled = !fast_accel_enabled;
@@ -1194,7 +1195,7 @@ static void MX_USART1_UART_Init(void)
 
   /* USER CODE END USART1_Init 1 */
   huart1.Instance = USART1;
-  huart1.Init.BaudRate = 9600;
+  huart1.Init.BaudRate = 115200;
   huart1.Init.WordLength = UART_WORDLENGTH_8B;
   huart1.Init.StopBits = UART_STOPBITS_1;
   huart1.Init.Parity = UART_PARITY_NONE;
@@ -1361,6 +1362,8 @@ int32_t Get_Left_Encoder(void)
     return (int16_t)__HAL_TIM_GET_COUNTER(&htim3);
 }
 
+
+
 void Reset_Encoders(void)
 {
     __HAL_TIM_SET_COUNTER(&htim1, 0);
@@ -1433,6 +1436,8 @@ void Right_Motor_Control(int16_t speed)
 
     __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_1, pwm);
 }
+
+
 
 void MoveForward_Encoder(uint32_t target_count)
 {
@@ -1646,6 +1651,21 @@ Direction ChooseNextDirection(void) {
     }
 
     return best_dir;
+}
+
+void Send_Encoder_Data(void)
+{
+    char tx_buffer[64];
+
+    int length = snprintf(tx_buffer, sizeof(tx_buffer),
+                          "L:%ld,R:%ld\n",
+                          Get_Left_Encoder(),
+                          Get_Right_Encoder());
+
+    HAL_UART_Transmit(&huart1,
+                      (uint8_t *)tx_buffer,
+                      length,
+                      100);
 }
 
 void TurnRobot(Direction target_dir)
@@ -2226,6 +2246,11 @@ void go_straight_no_stop(uint8_t RBA, uint8_t LBA, uint8_t *NRBA, uint8_t *NLBA,
     while (running && (continue_flag == 1))
     {
         LED_Loop_NonBlocking();
+
+		printf("%lu,%ld,%ld\r\n",
+		       HAL_GetTick(),
+		       (long)Get_Left_Encoder(),
+		       (long)Get_Right_Encoder());
 
         if (searching_mode == 2 && Button_UpdateMulti(2)) {
             stop_requested = 1;

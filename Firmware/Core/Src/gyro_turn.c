@@ -19,6 +19,7 @@ extern void Right_Motor_Control(int16_t speed);
 extern void Reset_Encoders(void);
 extern int32_t Get_Right_Encoder(void);
 extern int32_t Get_Left_Encoder(void);
+static void Gyro_Poll_Uart(void);
 
 #define CAL_SAMPLES              2000
 #define CAL_MAX_SPREAD           2.0f
@@ -42,11 +43,18 @@ extern int32_t Get_Left_Encoder(void);
 
 #define GYRO_PHASE_TIMEOUT_MS    4000
 #define ENCODER_PHASE_TIMEOUT_MS 1000
-
+/*
 #define STRAIGHT_KP        3.0f    // PWM per degree of heading error
 #define STRAIGHT_KD        0.15f   // PWM per deg/s (damping)
-#define STRAIGHT_KI        0.0f    // usually not needed; try 0.001 if it still drifts slowly
+#define STRAIGHT_KI        0.001f    // usually not needed; try 0.001 if it still drifts slowly
+*/
+volatile float straight_kp = 3.0f;
+volatile float straight_ki = 0.00f;
+volatile float straight_kd = 0.4f;
 #define STRAIGHT_MAX_CORR  20      // max PWM added/removed per wheel
+
+#define STRAIGHT_I_LIMIT   50.0f
+#define LOG_INTERVAL_MS   50
 
 #define RATE_FILT_ALPHA          0.2f
 
@@ -228,7 +236,13 @@ float Gyro_Drive_Straight(int16_t base_pwm, int32_t ticks, uint32_t timeout_ms)
 
     while (1)
     {
+    	Gyro_Poll_Uart();
         uint32_t now = HAL_GetTick();
+
+		printf("%lu,%ld,%ld\r\n",
+		       HAL_GetTick(),
+		       (long)Get_Left_Encoder(),
+		       (long)Get_Right_Encoder());
 
         if ((now - start) > timeout_ms)
             break;
@@ -269,7 +283,7 @@ float Gyro_Drive_Straight(int16_t base_pwm, int32_t ticks, uint32_t timeout_ms)
 
         // Positive yaw = robot turned left -> steer right:
         // speed up the left wheel, slow down the right wheel.
-        float corr = STRAIGHT_KP * yaw + STRAIGHT_KI * integral + STRAIGHT_KD * rate_filt;
+        float corr = straight_kp * yaw + straight_ki * integral + straight_kd * rate_filt;
 
         if (corr >  STRAIGHT_MAX_CORR) corr =  STRAIGHT_MAX_CORR;
         if (corr < -STRAIGHT_MAX_CORR) corr = -STRAIGHT_MAX_CORR;
@@ -305,6 +319,62 @@ static int32_t Get_Turn_Encoder_Count(int8_t direction)
         return count;
     else
         return -count;
+}
+
+static char rx_line[64];
+static uint8_t rx_idx = 0;
+
+extern UART_HandleTypeDef huart1; // Change to your ESP32 UART handle
+
+static void Gyro_Poll_Uart(void)
+{
+    uint8_t byte;
+    while (1)
+    {
+        HAL_StatusTypeDef st = HAL_UART_Receive(&huart1, &byte, 1, 0);
+        if (st == HAL_OK)
+        {
+            Gyro_Process_Uart_Byte(byte);
+        }
+        else
+        {
+            if (__HAL_UART_GET_FLAG(&huart1, UART_FLAG_ORE))
+            {
+                __HAL_UART_CLEAR_OREFLAG(&huart1);
+            }
+            break;
+        }
+    }
+}
+
+void Gyro_Process_Uart_Byte(uint8_t ch)
+{
+    if (ch == '\r') return;
+
+    if (ch == '\n')
+    {
+        rx_line[rx_idx] = '\0';
+        float kp, ki, kd;
+        if (sscanf(rx_line, "PID %f %f %f", &kp, &ki, &kd) == 3)
+        {
+            straight_kp = kp;
+            straight_ki = ki;
+            straight_kd = kd;
+            printf("ACK PID KP=%.4f KI=%.6f KD=%.4f\r\n",
+                   straight_kp, straight_ki, straight_kd);
+        }
+        rx_idx = 0;
+        return;
+    }
+
+    if (rx_idx < sizeof(rx_line) - 1)
+    {
+        rx_line[rx_idx++] = (char)ch;
+    }
+    else
+    {
+        rx_idx = 0; // overflow reset
+    }
 }
 
 static uint8_t TURN_Encoder_Final(int8_t direction, int32_t target_ticks)

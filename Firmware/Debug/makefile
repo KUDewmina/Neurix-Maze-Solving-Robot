@@ -61,7 +61,7 @@ main-build: Neurix\ New.elf secondary-outputs
 
 # Tool invocations
 Neurix\ New.elf Neurix\ New.map: $(OBJS) $(USER_OBJS) C:\Users\ASUS\Documents\GitHub\Neurix---Maze-Solving-Robot\Firmware\STM32F411CEUX_FLASH.ld makefile objects.list $(OPTIONAL_TOOL_DEPS)
-	arm-none-eabi-gcc -o "Neurix New.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m4 -T"C:\Users\ASUS\Documents\GitHub\Neurix---Maze-Solving-Robot\Firmware\STM32F411CEUX_FLASH.ld" --specs=nosys.specs -Wl,-Map="Neurix New.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -u _printf_float -Wl,--start-group -lc -lm -Wl,--end-group
+	arm-none-eabi-gcc -o "Neurix New.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m4 -T"C:\Users\ASUS\Documents\GitHub\Neurix---Maze-Solving-Robot\Firmware\STM32F411CEUX_FLASH.ld" --specs=nosys.specs -Wl,-Map="Neurix New.map" -Wl,--gc-sections -static -u _printf_float -u _scanf_float --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -u _printf_float -Wl,--start-group -lc -lm -Wl,--end-group
 	@echo 'Finished building target: $@'
 	@echo ' '
 
